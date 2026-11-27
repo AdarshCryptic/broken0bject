@@ -56,3 +56,11 @@ class Finding:
     classification: Classification
     curl_a: str = ""
     curl_b: str = ""
+    # Phase 2 (BOPLA writes): kind is "read" or "write". For a write
+    # finding, result_a is the baseline read as User A, result_b is
+    # the write fired as User B, and verify is the follow-up read as
+    # User A that proves whether B's change persisted. changed_fields
+    # lists only field *names* (never values) that B changed.
+    kind: str = "read"
+    verify: Optional[ReplayResult] = None
+    changed_fields: list[str] = field(default_factory=list)

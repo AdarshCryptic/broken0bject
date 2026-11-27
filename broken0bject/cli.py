@@ -8,6 +8,9 @@ Usage:
         --out report.md
 
 Phase 1 safety: localhost targets only, read-only GETs by default.
+Phase 2: --allow-write replays POST/PUT/PATCH in a lab and verifies
+each write with a follow-up read as User A (BOPLA). DELETE is never
+replayed, with or without --allow-write.
 """
 from __future__ import annotations
 
@@ -16,10 +19,18 @@ import sys
 
 import requests
 
-from .classifier import classify
+from .classifier import classify, classify_write
 from .models import Finding
 from .parsers import parse_spec
-from .replay import READ_ONLY_METHODS, curl_command, is_localhost, replay_endpoint
+from .replay import (
+    READ_ONLY_METHODS,
+    WRITE_METHODS,
+    curl_command,
+    is_localhost,
+    replay_endpoint,
+    replay_write,
+    verify_endpoint_for,
+)
 from .reporter import write_reports
 
 
@@ -39,8 +50,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", default="broken0bject-report.md",
                         help="Markdown report path (JSON is written next to it)")
     parser.add_argument("--allow-write", action="store_true",
-                        help="Also replay POST/PUT/PATCH endpoints. "
-                             "DELETE is never replayed. Default: read-only GETs only.")
+                        help="Also replay POST/PUT/PATCH endpoints (Phase 2, "
+                             "BOPLA write testing). Each write is verified "
+                             "with a follow-up read as User A. DELETE is "
+                             "never replayed. Lab only — never use this "
+                             "outside a lab you own.")
     parser.add_argument("--delay", type=float, default=0.2,
                         help="Seconds between the A and B replays (default 0.2)")
     parser.add_argument("--timeout", type=float, default=10.0,
@@ -54,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     # --- Phase 1 safety gate: localhost only -------------------------
     if not is_localhost(args.base_url):
         print(
-            "ERROR: Phase 1 is lab-only. --base-url must be localhost "
+            "ERROR: broken0bject is lab-only. --base-url must be localhost "
             f"or 127.0.0.1, got: {args.base_url}",
             file=sys.stderr,
         )
@@ -69,10 +83,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: no endpoints found in {args.spec}", file=sys.stderr)
         return 2
 
+    # Reads first, writes last (stable, keeps spec order within each
+    # group). Writes mutate lab data, so testing the reads first keeps
+    # their baselines clean whatever order the spec lists them in.
+    endpoints = sorted(endpoints, key=lambda e: e.method in WRITE_METHODS)
+
     print(f"broken0bject: {len(endpoints)} endpoint(s) from {args.spec}")
     print(f"broken0bject: target {args.base_url} (lab-only, localhost)")
     if not args.allow_write:
         print("broken0bject: read-only mode — GET/HEAD/OPTIONS only, DELETE never replayed")
+    else:
+        print("broken0bject: write mode — POST/PUT/PATCH replayed in the lab, "
+              "each write verified by a follow-up read as User A, DELETE never replayed")
 
     findings: list[Finding] = []
     skipped = 0
@@ -85,6 +107,36 @@ def main(argv: list[str] | None = None) -> int:
             if not args.allow_write and endpoint.method not in READ_ONLY_METHODS:
                 print(f"  SKIP {endpoint.label} — write method, use --allow-write in a lab")
                 skipped += 1
+                continue
+            if endpoint.method in WRITE_METHODS:
+                # Phase 2 BOPLA write test: baseline read (A), write (B),
+                # follow-up read (A). The write is only fired because
+                # --allow-write was given, in a lab.
+                print(f"  TEST {endpoint.label} (write) ... ", end="", flush=True)
+                baseline_a, write_b, verify_a = replay_write(
+                    session, endpoint, args.base_url,
+                    args.user_a_token, args.user_b_token,
+                    timeout=args.timeout, delay=args.delay,
+                )
+                classification, changed = classify_write(
+                    endpoint, baseline_a, write_b, verify_a)
+                verify_ep = verify_endpoint_for(endpoint)
+                findings.append(Finding(
+                    endpoint=endpoint, result_a=baseline_a, result_b=write_b,
+                    classification=classification,
+                    # curl_a is the verify read as A, curl_b the write as B.
+                    curl_a=curl_command(verify_ep, args.base_url, args.user_a_token,
+                                        user_label="A"),
+                    curl_b=curl_command(endpoint, args.base_url, args.user_b_token,
+                                        user_label="B"),
+                    kind="write",
+                    verify=verify_a,
+                    changed_fields=changed,
+                ))
+                changed_txt = ",".join(changed) if changed else "-"
+                print(f"{classification.verdict} "
+                      f"(B-write={write_b.status} verify={verify_a.status} "
+                      f"changed={changed_txt})")
                 continue
             print(f"  TEST {endpoint.label} ... ", end="", flush=True)
             result_a, result_b = replay_endpoint(

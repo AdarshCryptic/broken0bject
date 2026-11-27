@@ -123,3 +123,56 @@ def owner_markers_from_body(body_text: str) -> list[str]:
                 if owner.get(key) is not None:
                     markers.append(str(owner[key]))
     return markers
+
+
+def changed_write_fields(write_body: Any, baseline_text: str,
+                         verify_text: str) -> list[str]:
+    """Field names a write actually changed, proved by a follow-up read.
+
+    Compares the follow-up read (verify) against the baseline read
+    taken before the write. A field counts as changed only when its
+    value in the verify body matches the value the write sent AND
+    differs from the baseline value — so a value that was already
+    there before the write is never counted. Returns field *names*
+    only; values are never returned, so the result is safe to put
+    in a report.
+
+    Non-JSON write bodies fall back to a substring check: the body
+    counts as persisted when it appears in the verify body but not
+    in the baseline body.
+    """
+    if write_body is None:
+        return []
+    if isinstance(write_body, str):
+        try:
+            write_data = json.loads(write_body)
+        except (json.JSONDecodeError, ValueError):
+            body = write_body.strip()
+            if body and body in (verify_text or "") and body not in (baseline_text or ""):
+                return ["<body>"]
+            return []
+    else:
+        write_data = write_body
+    if not isinstance(write_data, dict):
+        return []
+    try:
+        baseline_data = json.loads(baseline_text or "")
+    except (json.JSONDecodeError, ValueError):
+        baseline_data = {}
+    try:
+        verify_data = json.loads(verify_text or "")
+    except (json.JSONDecodeError, ValueError):
+        verify_data = {}
+    if not isinstance(baseline_data, dict):
+        baseline_data = {}
+    if not isinstance(verify_data, dict):
+        verify_data = {}
+    changed: list[str] = []
+    for key, value in write_data.items():
+        if key not in verify_data:
+            continue
+        if normalise(verify_data[key]) == normalise(value) and normalise(
+            baseline_data.get(key)
+        ) != normalise(value):
+            changed.append(str(key))
+    return changed

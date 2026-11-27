@@ -11,10 +11,23 @@ Rules (Phase 1, documented in README):
 - Anything else (A could not access its own object, B got 500,
   B errored, non-object endpoint with identical public data)
   -> REVIEW. A human must look at it.
+
+Rules (Phase 2, BOPLA writes — see classify_write):
+- B's write gets 403 / 404 / 401 -> SAFE.
+- B's write gets 2xx AND the follow-up read as A shows a field
+  from B's write body, changed from its baseline value
+  -> CONFIRMED BOPLA. B changed A's object and it persisted.
+- B's write gets 2xx but the follow-up read shows no change
+  -> REVIEW. Anything else unclear -> REVIEW.
 """
 from __future__ import annotations
 
-from .differ import body_contains_owner, compare, owner_markers_from_body
+from .differ import (
+    body_contains_owner,
+    changed_write_fields,
+    compare,
+    owner_markers_from_body,
+)
 from .models import Classification, Endpoint, ReplayResult
 
 
@@ -90,3 +103,74 @@ def classify(endpoint: Endpoint, a: ReplayResult, b: ReplayResult) -> Classifica
         "REVIEW", "Medium",
         f"Both users got HTTP 200 with different bodies. {diff.summary}",
     )
+
+
+def classify_write(endpoint: Endpoint, baseline: ReplayResult,
+                   write_b: ReplayResult, verify: ReplayResult
+                   ) -> tuple[Classification, list[str]]:
+    """Classify one BOPLA write test. Returns (classification, changed_fields).
+
+    Rules (Phase 2, documented in README):
+    - B's write gets 403 / 404 / 401 -> SAFE. The server refused B.
+    - B's write gets 2xx AND the follow-up read as A shows a field
+      B's body sent, changed from its baseline value -> CONFIRMED
+      BOPLA. B changed A's object and the change persisted.
+    - B's write gets 2xx but the follow-up read shows no change ->
+      REVIEW. The write was accepted but did not persist, or the
+      object has no readable form to verify against.
+    - Anything else (write errored, no baseline, verify failed)
+      -> REVIEW. A human must look at it.
+
+    The reason never contains field values — only field names.
+    """
+    if write_b.error:
+        return Classification(
+            "REVIEW", "Medium",
+            f"Write as User B failed ({write_b.error}); could not determine access.",
+        ), []
+    if baseline.error or baseline.status is None or baseline.status != 200:
+        return Classification(
+            "REVIEW", "Medium",
+            "Baseline read as User A failed; could not establish the "
+            "object's state before the write.",
+        ), []
+    if write_b.status in (401, 403, 404):
+        return Classification(
+            "SAFE", "Info",
+            f"User B's write was refused with HTTP {write_b.status} — "
+            "access control held.",
+        ), []
+    if write_b.status is None or not 200 <= write_b.status < 300:
+        return Classification(
+            "REVIEW", "Medium",
+            f"User B's write got HTTP {write_b.status}; unclear whether "
+            "the write was accepted.",
+        ), []
+    if verify.error or verify.status is None:
+        return Classification(
+            "REVIEW", "Medium",
+            "Follow-up read as User A failed; could not verify whether "
+            "User B's write persisted.",
+        ), []
+    if verify.status != 200:
+        return Classification(
+            "REVIEW", "Medium",
+            f"Follow-up read as User A got HTTP {verify.status}; could "
+            "not verify whether User B's write persisted.",
+        ), []
+
+    changed = changed_write_fields(endpoint.body, baseline.body_text, verify.body_text)
+    if changed:
+        fields = ", ".join(f"'{name}'" for name in changed)
+        return Classification(
+            "CONFIRMED", "High",
+            f"User B's write changed the {fields} field(s) of User A's "
+            "object, verified by a follow-up read as User A. "
+            "This is BOPLA (Broken Object Property Level Authorization).",
+        ), changed
+    return Classification(
+        "REVIEW", "Medium",
+        "User B's write was accepted, but the follow-up read as User A "
+        "shows no change to the object; could not confirm the write "
+        "persisted.",
+    ), []

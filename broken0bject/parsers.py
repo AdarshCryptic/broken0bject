@@ -58,6 +58,56 @@ def _fill_path(path: str) -> tuple[str, bool]:
     return re.sub(r"\{([^}]+)\}", repl, path), has_object_id
 
 
+def _sample_value_for_schema(prop_schema, name: str):
+    """Deterministic test value for one OpenAPI schema property.
+
+    Clearly a test value, never a real credential or real data.
+    Prefers an explicit example or enum value when the schema gives
+    one; otherwise picks by type.
+    """
+    if isinstance(prop_schema, dict):
+        if prop_schema.get("example") is not None:
+            return prop_schema["example"]
+        enum = prop_schema.get("enum")
+        if isinstance(enum, list) and enum:
+            return enum[0]
+        prop_type = prop_schema.get("type", "string")
+        if prop_type == "integer":
+            return 1
+        if prop_type == "number":
+            return 1.0
+        if prop_type == "boolean":
+            return True
+        if prop_type == "array":
+            items = prop_schema.get("items") or {}
+            return [_sample_value_for_schema(items, name)]
+        if prop_type == "object":
+            props = prop_schema.get("properties") or {}
+            return {
+                key: _sample_value_for_schema(sub, key)
+                for key, sub in props.items()
+            }
+    return "broken0bject-test"
+
+
+def _body_from_schema(schema) -> dict | None:
+    """Build a test body from an OpenAPI object schema, or None.
+
+    Only plain object schemas with properties are supported; $ref
+    schemas are left alone (the caller then sends no body, and the
+    replay is classified REVIEW — the spec needs an example).
+    """
+    if not isinstance(schema, dict):
+        return None
+    props = schema.get("properties")
+    if not isinstance(props, dict) or not props:
+        return None
+    return {
+        name: _sample_value_for_schema(prop_schema, name)
+        for name, prop_schema in props.items()
+    }
+
+
 # ---------------------------------------------------------------- OpenAPI
 
 def parse_openapi(path: Path) -> list[Endpoint]:
@@ -96,6 +146,11 @@ def parse_openapi(path: Path) -> list[Endpoint]:
             json_content = content.get("application/json", {}) if isinstance(content, dict) else {}
             if isinstance(json_content, dict) and json_content.get("example") is not None:
                 body = json_content["example"]
+            elif isinstance(json_content, dict):
+                # No example: build a deterministic test body from the
+                # schema, so POST/PUT/PATCH endpoints can still be
+                # replayed in Phase 2 instead of firing with no body.
+                body = _body_from_schema(json_content.get("schema"))
             is_public = bool(
                 operation.get("x-broken0bject-public") or operation.get("x-public")
                 or path_item.get("x-broken0bject-public")

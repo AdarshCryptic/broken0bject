@@ -15,7 +15,15 @@ broken0bject is a security tool. It must not become a leak itself.
   own token before replaying. Response bodies are never written to a
   report; the JSON report records only body lengths and whether the
   bodies matched. Classifier reasons never include owner values such
-  as emails or user IDs.
+  as emails or user IDs. Write (BOPLA) findings record only the
+  *names* of the fields User B changed, never their values.
+- **Write mode (`--allow-write`) is lab-only, same as everything
+  else.** It mutates the target: only use it in a lab you own, on
+  localhost, against test accounts. Never use it on a real system,
+  a shared environment, or a target you do not own — a write that
+  succeeds there is real damage, not a test. Restart the demo API
+  between runs for a clean state. DELETE is never replayed, even
+  with `--allow-write`.
 - **The only credentials in this repo are fake demo values**, used
   solely by the local demo API in `labs/demo-api` on `127.0.0.1`.
   They are allowlisted in `scripts/pre_upload_check.py` and are

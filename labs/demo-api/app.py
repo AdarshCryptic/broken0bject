@@ -16,6 +16,18 @@ Run broken0bject against both modes to see CONFIRMED findings turn SAFE.
 /products/<id> is public on purpose — broken0bject should mark it REVIEW,
 not CONFIRMED (the spec marks it x-broken0bject-public).
 
+Phase 2 (BOPLA writes, only with --allow-write in a lab):
+- PUT /orders/<id> — change an order's status / amount / item.
+  Vulnerable: any authenticated user can change ANY order.
+  Fixed: 403 unless the caller owns the order.
+- PATCH /users/<id> — change a user's name / role.
+  Vulnerable: any authenticated user can change ANY user, including
+  setting another user's role to "admin".
+  Fixed: 403 unless the caller is that user.
+The demo keeps its data in memory: restart the app for a clean
+state between runs — a write that already happened cannot be
+proven again, because the baseline already holds the new value.
+
 Run:
     python app.py            # vulnerable, http://127.0.0.1:5000
     BROKEN0BJECT_FIXED=1 python app.py   # fixed version
@@ -41,9 +53,12 @@ USERS = {
 }
 
 ORDERS = {
-    101: {"id": 101, "user_id": 1, "item": "Laptop stand", "amount": 49.99},
-    102: {"id": 102, "user_id": 2, "item": "USB-C hub", "amount": 29.99},
-    103: {"id": 103, "user_id": 1, "item": "Keyboard", "amount": 89.00},
+    101: {"id": 101, "user_id": 1, "item": "Laptop stand", "amount": 49.99,
+          "status": "processing"},
+    102: {"id": 102, "user_id": 2, "item": "USB-C hub", "amount": 29.99,
+          "status": "processing"},
+    103: {"id": 103, "user_id": 1, "item": "Keyboard", "amount": 89.00,
+          "status": "processing"},
 }
 
 INVOICES = {
@@ -138,6 +153,50 @@ def get_product(product_id: int):
     if product is None:
         return jsonify({"error": "not found"}), 404
     return jsonify(product)
+
+
+# ------------------------------------------------------- Phase 2: writes
+# Only the fields in the allowlists below may be changed. Owner /
+# privilege fields (user_id, id) are never accepted from a request
+# body — accepting them would be a mass-assignment flaw on top of
+# the BOPLA flaw, and the demo keeps the two separate.
+
+ORDER_WRITABLE = {"status", "amount", "item"}
+USER_WRITABLE = {"name", "role"}
+
+
+@app.route("/orders/<int:order_id>", methods=["PUT"])
+def update_order(order_id: int):
+    user, error = require_auth()
+    if error:
+        return error
+    order = ORDERS.get(order_id)
+    if order is None:
+        return jsonify({"error": "not found"}), 404
+    if FIXED and order["user_id"] != user["id"]:
+        return forbidden()
+    body = request.get_json(silent=True) or {}
+    for key, value in body.items():
+        if key in ORDER_WRITABLE:
+            order[key] = value
+    return jsonify(order)
+
+
+@app.route("/users/<int:user_id>", methods=["PATCH"])
+def update_user(user_id: int):
+    user, error = require_auth()
+    if error:
+        return error
+    target = USERS.get(user_id)
+    if target is None:
+        return jsonify({"error": "not found"}), 404
+    if FIXED and user["id"] != user_id:
+        return forbidden()
+    body = request.get_json(silent=True) or {}
+    for key, value in body.items():
+        if key in USER_WRITABLE:
+            target[key] = value
+    return jsonify(target)
 
 
 if __name__ == "__main__":

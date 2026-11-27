@@ -17,6 +17,7 @@ import requests
 from .models import Endpoint, ReplayResult
 
 READ_ONLY_METHODS = {"GET", "HEAD", "OPTIONS"}
+WRITE_METHODS = {"POST", "PUT", "PATCH"}
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -108,3 +109,45 @@ def replay_endpoint(session: requests.Session, endpoint: Endpoint, base_url: str
         time.sleep(delay)
     result_b = fire(session, endpoint, base_url, token_b, "B", timeout)
     return result_a, result_b
+
+
+def verify_endpoint_for(endpoint: Endpoint) -> Endpoint:
+    """The GET used to verify a write: same path and query, no body.
+
+    A write to /orders/101 is verified by reading GET /orders/101;
+    a write to /users/1 by reading GET /users/1. The read is what
+    proves the change persisted — the write's own 2xx is not proof.
+    """
+    return Endpoint(
+        method="GET",
+        path=endpoint.path,
+        query=dict(endpoint.query),
+        headers={"Accept": "application/json"},
+        source=f"verify:{endpoint.label}",
+        has_object_id=endpoint.has_object_id,
+    )
+
+
+def replay_write(session: requests.Session, endpoint: Endpoint, base_url: str,
+                 token_a: str | None, token_b: str | None,
+                 timeout: float = 10.0, delay: float = 0.2
+                 ) -> tuple[ReplayResult, ReplayResult, ReplayResult]:
+    """Three-step write test for one endpoint. Returns (baseline, write, verify).
+
+    1. Baseline: read the object as User A, before the write.
+    2. Write: fire the write endpoint as User B (same object ID,
+       same body — only the token is swapped).
+    3. Verify: read the object again as User A, after the write.
+
+    Only step 2 mutates anything, and it only runs under
+    --allow-write in a lab. DELETE is never passed here at all.
+    """
+    verify_ep = verify_endpoint_for(endpoint)
+    baseline_a = fire(session, verify_ep, base_url, token_a, "A", timeout)
+    if delay:
+        time.sleep(delay)
+    write_b = fire(session, endpoint, base_url, token_b, "B", timeout)
+    if delay:
+        time.sleep(delay)
+    verify_a = fire(session, verify_ep, base_url, token_a, "A", timeout)
+    return baseline_a, write_b, verify_a

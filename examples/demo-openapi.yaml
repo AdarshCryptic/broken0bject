@@ -19,6 +19,28 @@ paths:
           description: User profile
         "403":
           description: Forbidden
+    # Phase 2 (BOPLA write) — replayed only with --allow-write, in a
+    # lab. The example body uses a value that differs from the seeded
+    # state (Alice's role starts "user"), so a follow-up read as User A
+    # can prove the write persisted.
+    patch:
+      operationId: updateUser
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            example:
+              role: admin
+      responses:
+        "200":
+          description: Updated user
+        "403":
+          description: Forbidden
   /orders/{orderId}:
     get:
       operationId: getOrder
@@ -31,6 +53,28 @@ paths:
       responses:
         "200":
           description: Order
+        "403":
+          description: Forbidden
+    # Phase 2 (BOPLA write) — replayed only with --allow-write, in a
+    # lab. The example body uses a value that differs from the seeded
+    # state (order 101 starts "processing"), so a follow-up read as
+    # User A can prove the write persisted.
+    put:
+      operationId: updateOrder
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            example:
+              status: shipped
+      responses:
+        "200":
+          description: Updated order
         "403":
           description: Forbidden
   /orders:
