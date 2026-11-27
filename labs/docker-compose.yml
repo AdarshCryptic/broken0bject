@@ -1,0 +1,33 @@
+# broken0bject labs — localhost only.
+# Juice Shop and crAPI are the standard BOLA/IDOR lab targets.
+# Requires Docker on your own machine; Docker is NOT available in
+# this sandbox, so these services are defined here for local use
+# and are not started by any automated run.
+#
+#   docker compose -f labs/docker-compose.yml up -d
+#   # Juice Shop: http://localhost:3000
+#   # crAPI:      http://localhost:8888
+#   docker compose -f labs/docker-compose.yml down
+#
+# The Flask demo API in labs/demo-api/ needs no Docker and is the
+# default lab for Phase 1 verification.
+version: "3.8"
+
+services:
+  juice-shop:
+    image: bkimminich/juice-shop:latest
+    container_name: broken0bject-juice-shop
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: "no"
+
+  crapi:
+    image: levoai/crapi-identity:latest
+    container_name: broken0bject-crapi-identity
+    ports:
+      - "127.0.0.1:8888:8888"
+    restart: "no"
+    # Full crAPI needs its docker-compose from
+    # https://github.com/levoai/demo-apps — see labs/README.md.
+    # The single identity image above is a minimal placeholder;
+    # use the upstream compose file for the full crAPI deployment.

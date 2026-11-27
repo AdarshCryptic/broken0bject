@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!-- Demo Burp Suite XML export for the broken0bject lab API. Lab-only. -->
+<items>
+  <item>
+    <url>http://127.0.0.1:5000/users/1</url>
+    <host ip="127.0.0.1">127.0.0.1</host>
+    <port>5000</port>
+    <protocol>http</protocol>
+    <method>GET</method>
+    <path>/users/1</path>
+    <extension>null</extension>
+  </item>
+  <item>
+    <url>http://127.0.0.1:5000/orders/101</url>
+    <host ip="127.0.0.1">127.0.0.1</host>
+    <port>5000</port>
+    <protocol>http</protocol>
+    <method>GET</method>
+    <path>/orders/101</path>
+    <extension>null</extension>
+  </item>
+</items>

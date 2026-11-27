@@ -1,0 +1,71 @@
+# Demo OpenAPI spec for the broken0bject lab API (labs/demo-api).
+# Lab-only: http://127.0.0.1:5000
+openapi: 3.0.3
+info:
+  title: broken0bject Demo API
+  version: "1.0"
+paths:
+  /users/{userId}:
+    get:
+      operationId: getUser
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: User profile
+        "403":
+          description: Forbidden
+  /orders/{orderId}:
+    get:
+      operationId: getOrder
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Order
+        "403":
+          description: Forbidden
+  /orders:
+    get:
+      operationId: listOrders
+      parameters:
+        - name: user_id
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Orders for a user
+  /invoices:
+    get:
+      operationId: getInvoice
+      parameters:
+        - name: invoice
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Invoice
+  /products/{productId}:
+    get:
+      operationId: getProduct
+      x-broken0bject-public: true
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Public product catalogue entry
