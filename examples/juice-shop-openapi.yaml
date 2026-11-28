@@ -1,0 +1,102 @@
+# Juice Shop OpenAPI spec for broken0bject (lab-only).
+# Target: OWASP Juice Shop running locally, http://127.0.0.1:3000
+# (docker compose -f labs/docker-compose.yml up -d juice-shop).
+#
+# How to use it (see labs/README.md for the full steps):
+#   1. Register two test accounts in Juice Shop, e.g. alice@test.local
+#      and bob@test.local, and get each one's login token with
+#      POST /rest/user/login (curl example in labs/README.md).
+#   2. Run broken0bject with --user-a-token <TOKEN_A> and
+#      --user-b-token <TOKEN_B> — the tokens stay on your machine,
+#      never in this file.
+#
+# Endpoints (verified against independent Juice Shop pentest reports,
+# not invented — see the comments on each path):
+#   GET /rest/basket/{id}  — known Juice Shop basket IDOR: any
+#     authenticated user can read any basket.
+#   GET /api/Users/{id}    — known Juice Shop user-profile IDOR: any
+#     authenticated user can fetch any user's profile.
+#   GET /api/Users         — user listing (BFLA): any customer can
+#     list every account. No object ID in this one, so broken0bject
+#     reports it as REVIEW, not CONFIRMED — a human checks it.
+#
+# Why the path parameter is named "id" (not "basketId" / "userId"):
+# broken0bject's parser fills {id} with the sample value "1". A
+# parameter named "basketId" would be filled with "101", and basket
+# 101 does not exist in Juice Shop, so the test would 404 and come
+# back SAFE. With id "1" the test targets a real seeded object
+# (the first user / first basket), and the IDOR proves itself: both
+# Alice and Bob get HTTP 200 with the same object data.
+#
+# To test Alice's OWN objects instead, find Alice's user id and
+# basket id (from her login token payload, or GET /rest/user/whoami
+# as Alice) and change the "example" values below — but note the
+# parser currently fills {id} with "1" regardless of the example,
+# so testing a different id needs a spec edit or a Burp/HAR capture.
+#
+# GET /rest/user/whoami is deliberately NOT in this spec: it returns
+# each caller's own data, so Alice and Bob get different bodies and
+# it proves nothing about access control.
+openapi: 3.0.3
+info:
+  title: OWASP Juice Shop — broken0bject IDOR spec
+  version: "1.0"
+servers:
+  - url: http://127.0.0.1:3000
+    description: Local Juice Shop (Docker, lab-only)
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+security:
+  - bearerAuth: []
+paths:
+  /rest/basket/{id}:
+    get:
+      operationId: getBasket
+      summary: Read a basket by id — known Juice Shop basket IDOR
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          example: 1
+      responses:
+        "200":
+          description: Basket contents
+        "401":
+          description: Unauthenticated
+        "403":
+          description: Forbidden
+  /api/Users/{id}:
+    get:
+      operationId: getUser
+      summary: Fetch a user profile by id — known Juice Shop user IDOR
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          example: 1
+      responses:
+        "200":
+          description: User profile
+        "401":
+          description: Unauthenticated
+        "403":
+          description: Forbidden
+  /api/Users:
+    get:
+      operationId: listUsers
+      summary: List all users — BFLA, any customer can list every account
+      responses:
+        "200":
+          description: User list
+        "401":
+          description: Unauthenticated
+        "403":
+          description: Forbidden

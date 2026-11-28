@@ -15,11 +15,15 @@ What it looks for:
 - Assignments of a password / API key / secret / access token to a
   quoted value.
 - A Bearer header value that is not an allowlisted fake demo token.
-- A real email address (anything not on the example.local domain).
+- A real email address (anything not on the example.local or
+  test.local domains — both are non-routable fake domains, so an
+  address on either can never be a real person's email).
 
 Allowlist (the only exceptions, ever):
 - The two fake demo tokens used by labs/demo-api on localhost.
-- Email addresses on the example.local domain (fake by definition).
+- Email addresses on the example.local or test.local domains
+  (fake by definition; test.local is used by the Juice Shop lab
+  accounts, e.g. alice@test.local — a local-only test account).
 
 The script scans itself too, so keep this file clean: never put a
 real credential in it, in a comment, or in an example string.
@@ -91,7 +95,10 @@ def check_line(line: str) -> list[str]:
             findings.append("Bearer token value (not an allowlisted demo token)")
     for match in EMAIL.finditer(line):
         address = match.group(0)
-        if not address.endswith("@example.local"):
+        if not (
+            address.endswith("@example.local")
+            or address.endswith("@test.local")
+        ):
             findings.append(f"email address {address}")
     return findings
 
